@@ -439,6 +439,12 @@ a {
   color: #0b0b0c;
 }
 
+.btn-agregar:disabled {
+  border-color: #4a4a4d;
+  color: #818186;
+  cursor: not-allowed;
+}
+
 .site-footer {
   display: flex;
   align-items: center;
@@ -476,6 +482,16 @@ a {
 
 .footer-tag b {
   padding-left: 5px;
+}
+
+.admin-link {
+  color: #8e8e93;
+  font-size: 0.63rem;
+  transition: color 160ms ease;
+}
+
+.admin-link:hover {
+  color: var(--color-texto);
 }
 
 .modal {

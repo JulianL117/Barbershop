@@ -1,34 +1,6 @@
-// Catálogo de productos disponibles en la tienda.
-const productos = [
-  {
-    id: 1,
-    nombre: "Cera Mate Profesional",
-    descripcion: "Fijación fuerte con acabado natural sin brillo.",
-    precio: 35000,
-    imagen: "https://via.placeholder.com/300x200/1e1e1e/d4af37?text=Cera+Mate"
-  },
-  {
-    id: 2,
-    nombre: "Aceite para Barba",
-    descripcion: "Hidrata, suaviza y da un aroma amaderado.",
-    precio: 28000,
-    imagen: "https://via.placeholder.com/300x200/1e1e1e/d4af37?text=Aceite+Barba"
-  },
-  {
-    id: 3,
-    nombre: "Shampoo Anticaspa Barber",
-    descripcion: "Limpieza profunda con extracto de menta.",
-    precio: 42000,
-    imagen: "https://via.placeholder.com/300x200/1e1e1e/d4af37?text=Shampoo"
-  },
-  {
-    id: 4,
-    nombre: "Loción Aftershave",
-    descripcion: "Calma la irritación después del afeitado.",
-    precio: 30000,
-    imagen: "https://via.placeholder.com/300x200/1e1e1e/d4af37?text=Aftershave"
-  }
-];
+// El catálogo y las categorías también se editan desde admin.html.
+let productos = window.NextLevelCatalogo.obtenerProductos();
+let categorias = window.NextLevelCatalogo.obtenerCategorias();
 
 const listaProductos = document.getElementById("lista-productos");
 const btnCarrito = document.getElementById("btn-carrito");
@@ -65,28 +37,51 @@ function mostrarToast(mensaje) {
 
 // Dibuja las tarjetas y aplica un retraso corto para su entrada escalonada.
 function mostrarProductos() {
+  listaProductos.innerHTML = "";
+
   productos.forEach((producto, indice) => {
     const tarjeta = document.createElement("article");
-    const etiqueta = indice === 0 ? "TOP VENTAS" : indice === 1 ? "FAVORITO" : indice === 2 ? "PRO" : "ESENCIAL";
     tarjeta.classList.add("tarjeta-producto");
     tarjeta.style.animationDelay = `${indice * 90}ms`;
-    tarjeta.innerHTML = `
-      <div class="product-image-wrap">
-        <img src="${producto.imagen}" alt="${producto.nombre}" loading="lazy">
-        <span class="product-badge">${etiqueta}</span>
-      </div>
-      <div class="product-info">
-        <span class="product-kicker">NEXTLEVEL / ${String(producto.id).padStart(2, "0")}</span>
-        <h3>${producto.nombre}</h3>
-        <p>${producto.descripcion}</p>
-        <div class="product-purchase">
-          <span class="precio">$${producto.precio.toLocaleString("es-CO")}</span>
-          <button class="btn-agregar" type="button" onclick="agregarAlCarrito(${producto.id})">
-            Agregar al carrito
-          </button>
-        </div>
-      </div>
-    `;
+    const agotado = producto.stock <= 0;
+    const disponible = producto.activo !== false && !agotado;
+    const categoria = categorias.find((item) => item.id === producto.categoriaId)?.nombre || "Sin categoría";
+    const etiqueta = agotado ? "AGOTADO" : producto.activo === false ? "PAUSADO" : indice === 0 ? "TOP VENTAS" : "ESENCIAL";
+    const imagenWrap = document.createElement("div");
+    const imagen = document.createElement("img");
+    const badge = document.createElement("span");
+    const informacion = document.createElement("div");
+    const kicker = document.createElement("span");
+    const nombre = document.createElement("h3");
+    const descripcion = document.createElement("p");
+    const compra = document.createElement("div");
+    const precio = document.createElement("span");
+    const botonAgregar = document.createElement("button");
+
+    imagenWrap.className = "product-image-wrap";
+    imagen.src = producto.imagen;
+    imagen.alt = producto.nombre;
+    imagen.loading = "lazy";
+    badge.className = "product-badge";
+    badge.textContent = etiqueta;
+    imagenWrap.append(imagen, badge);
+
+    informacion.className = "product-info";
+    kicker.className = "product-kicker";
+    kicker.textContent = categoria;
+    nombre.textContent = producto.nombre;
+    descripcion.textContent = producto.descripcion;
+    compra.className = "product-purchase";
+    precio.className = "precio";
+    precio.textContent = `$${Number(producto.precio).toLocaleString("es-CO")}`;
+    botonAgregar.className = "btn-agregar";
+    botonAgregar.type = "button";
+    botonAgregar.textContent = disponible ? "Agregar al carrito" : "No disponible";
+    botonAgregar.disabled = !disponible;
+    botonAgregar.addEventListener("click", () => agregarAlCarrito(producto.id));
+    compra.append(precio, botonAgregar);
+    informacion.append(kicker, nombre, descripcion, compra);
+    tarjeta.append(imagenWrap, informacion);
     listaProductos.appendChild(tarjeta);
   });
 }
@@ -95,8 +90,8 @@ function mostrarProductos() {
 function agregarAlCarrito(idProducto) {
   const productoEncontrado = productos.find((producto) => producto.id === idProducto);
 
-  if (!productoEncontrado) {
-    console.error(`No se encontró el producto con ID ${idProducto}.`);
+  if (!productoEncontrado || productoEncontrado.activo === false || productoEncontrado.stock <= 0) {
+    mostrarToast("Este producto no está disponible en este momento.");
     return;
   }
 
@@ -143,10 +138,15 @@ function actualizarVistaCarrito() {
       total += producto.precio;
       const fila = document.createElement("div");
       fila.classList.add("item-carrito");
-      fila.innerHTML = `
-        <span class="cart-item-name">${producto.nombre}<span>Producto NextLevel</span></span>
-        <strong>$${producto.precio.toLocaleString("es-CO")}</strong>
-      `;
+      const nombre = document.createElement("span");
+      const detalle = document.createElement("span");
+      const precio = document.createElement("strong");
+      nombre.className = "cart-item-name";
+      nombre.textContent = producto.nombre;
+      detalle.textContent = "Producto NextLevel";
+      nombre.appendChild(detalle);
+      precio.textContent = `$${Number(producto.precio).toLocaleString("es-CO")}`;
+      fila.append(nombre, precio);
       itemsCarrito.appendChild(fila);
     });
   }
@@ -196,3 +196,15 @@ btnWhatsapp.addEventListener("click", () => {
 
 mostrarProductos();
 actualizarContador();
+
+// Si el panel cambia los datos en otra pestaña, la tienda se actualiza al instante.
+window.addEventListener("storage", (evento) => {
+  if (evento.key === window.NextLevelCatalogo.claveProductos) {
+    productos = window.NextLevelCatalogo.obtenerProductos();
+    mostrarProductos();
+  }
+  if (evento.key === window.NextLevelCatalogo.claveCategorias) {
+    categorias = window.NextLevelCatalogo.obtenerCategorias();
+    mostrarProductos();
+  }
+});

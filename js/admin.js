@@ -1,6 +1,8 @@
 const catalogo = window.NextLevelCatalogo;
 let productos = catalogo.obtenerProductos();
 let categorias = catalogo.obtenerCategorias();
+let pedidos = catalogo.obtenerPedidos();
+let productosPedidoPendiente = [];
 let imagenPendiente = null;
 let imagenTemporalUrl = "";
 let toastTimeout;
@@ -55,6 +57,19 @@ function guardarCategorias(nuevasCategorias = categorias) {
   return true;
 }
 
+function guardarPedidos(nuevosPedidos) {
+  try {
+    catalogo.guardarPedidos(nuevosPedidos);
+  } catch (error) {
+    console.error("No se pudieron guardar los pedidos.", error);
+    mostrarToast(error.message || "No se pudieron guardar los pedidos.");
+    return false;
+  }
+  pedidos = nuevosPedidos;
+  renderizarTodo();
+  return true;
+}
+
 function crearIdCategoria() {
   return `categoria-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 }
@@ -77,15 +92,17 @@ function mostrarPantalla(pantalla) {
   if (pantalla === "products") renderizarProductos();
   if (pantalla === "categories") renderizarCategorias();
   if (pantalla === "overview") renderizarResumen();
+  if (pantalla === "orders") renderizarPedidos();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 function renderizarResumen() {
-  document.getElementById("metric-products").textContent = productos.length;
+  document.getElementById("metric-products").textContent = productos.filter((producto) => producto.activo !== false).length;
   document.getElementById("metric-categories").textContent = categorias.length;
   document.getElementById("metric-low-stock").textContent = productos.filter(
     (producto) => producto.stock <= 2 || producto.activo === false
   ).length;
+  document.getElementById("metric-orders").textContent = pedidos.filter((pedido) => pedido.estado === "pendiente").length;
 }
 
 function renderizarFiltroCategorias() {
@@ -216,6 +233,95 @@ function renderizarTodo() {
   renderizarProductos();
   renderizarCategorias();
   llenarSelectorCategorias();
+  llenarSelectorProductosPedido();
+  renderizarBorradorPedido();
+  renderizarPedidos();
+}
+
+function llenarSelectorProductosPedido() {
+  const selector = document.getElementById("order-product");
+  const seleccionActual = selector.value;
+  selector.replaceChildren(new Option("Selecciona un producto", ""));
+  productos
+    .filter((producto) => producto.activo !== false && Number(producto.stock) > 0)
+    .forEach((producto) => {
+      selector.add(new Option(`${producto.nombre} · ${formatearPrecio(producto.precio)} · stock ${producto.stock}`, producto.id));
+    });
+  selector.value = productos.some((producto) => String(producto.id) === seleccionActual && producto.activo !== false && producto.stock > 0)
+    ? seleccionActual
+    : "";
+}
+
+function renderizarBorradorPedido() {
+  const contenedor = document.getElementById("order-draft");
+  const totalElemento = document.getElementById("order-draft-total");
+  contenedor.replaceChildren();
+  const total = productosPedidoPendiente.reduce((suma, item) => suma + item.precio * item.cantidad, 0);
+  totalElemento.textContent = formatearPrecio(total);
+
+  if (productosPedidoPendiente.length === 0) {
+    const mensaje = document.createElement("span");
+    mensaje.textContent = "Selecciona un producto para empezar.";
+    contenedor.appendChild(mensaje);
+    return;
+  }
+
+  productosPedidoPendiente.forEach((item, indice) => {
+    const fila = document.createElement("div");
+    fila.className = "order-draft-item";
+    const texto = document.createElement("span");
+    texto.textContent = `${item.nombre} × ${item.cantidad}`;
+    const precio = document.createElement("strong");
+    precio.textContent = formatearPrecio(item.precio * item.cantidad);
+    const quitar = crearBoton("×", "remove-draft-item", "", `Quitar ${item.nombre} del pedido`);
+    quitar.dataset.index = indice;
+    fila.append(texto, precio, quitar);
+    contenedor.appendChild(fila);
+  });
+}
+
+function crearFilaPedido(pedido) {
+  const fila = document.createElement("article");
+  fila.className = "admin-order-row";
+  fila.dataset.id = pedido.id;
+
+  const detalle = document.createElement("div");
+  detalle.className = "order-summary";
+  const titulo = document.createElement("h4");
+  titulo.textContent = pedido.cliente ? pedido.cliente : `Pedido #${String(pedido.id).slice(-6)}`;
+  const items = document.createElement("p");
+  items.textContent = pedido.items.map((item) => `${item.nombre} × ${item.cantidad}`).join(" · ");
+  const fecha = document.createElement("small");
+  fecha.textContent = new Date(pedido.fecha).toLocaleString("es-CO", { dateStyle: "medium", timeStyle: "short" });
+  detalle.append(titulo, items, fecha);
+
+  const total = document.createElement("strong");
+  total.className = "order-row-total";
+  total.textContent = formatearPrecio(pedido.total);
+
+  const estado = document.createElement("select");
+  estado.className = "order-status";
+  estado.setAttribute("aria-label", `Estado del pedido ${pedido.id}`);
+  [
+    ["pendiente", "Pendiente"],
+    ["preparando", "En preparación"],
+    ["completado", "Completado"],
+    ["cancelado", "Cancelado"]
+  ].forEach(([valor, etiqueta]) => estado.add(new Option(etiqueta, valor)));
+  estado.value = pedido.estado;
+
+  const eliminar = crearBoton("Eliminar", "delete-order", "delete-product", `Eliminar pedido ${pedido.id}`);
+  fila.append(detalle, total, estado, eliminar);
+  return fila;
+}
+
+function renderizarPedidos() {
+  const lista = document.getElementById("admin-order-list");
+  if (!lista) return;
+  lista.replaceChildren(...[...pedidos].reverse().map(crearFilaPedido));
+  const cantidad = pedidos.length;
+  document.getElementById("order-total-count").textContent = `${cantidad} ${cantidad === 1 ? "pedido" : "pedidos"}`;
+  document.getElementById("orders-empty").classList.toggle("is-hidden", cantidad > 0);
 }
 
 function llenarSelectorCategorias(categoriaId = "") {
@@ -455,9 +561,87 @@ listaCategorias.addEventListener("click", (evento) => {
   }
 });
 
+document.getElementById("btn-add-order-item").addEventListener("click", () => {
+  const productoId = document.getElementById("order-product").value;
+  const producto = productos.find((item) => String(item.id) === productoId);
+  const cantidad = Number(document.getElementById("order-quantity").value);
+
+  if (!producto || !Number.isInteger(cantidad) || cantidad < 1) {
+    mostrarToast("Selecciona un producto y una cantidad válida.");
+    return;
+  }
+
+  const existente = productosPedidoPendiente.find((item) => item.id === producto.id);
+  const cantidadActual = existente?.cantidad || 0;
+  if (cantidadActual + cantidad > Number(producto.stock)) {
+    mostrarToast(`Sólo hay ${producto.stock} unidades de ${producto.nombre} disponibles.`);
+    return;
+  }
+
+  const itemPedido = { id: producto.id, nombre: producto.nombre, precio: Number(producto.precio), cantidad: cantidadActual + cantidad };
+  productosPedidoPendiente = existente
+    ? productosPedidoPendiente.map((item) => item.id === producto.id ? itemPedido : item)
+    : [...productosPedidoPendiente, itemPedido];
+  renderizarBorradorPedido();
+  document.getElementById("order-quantity").value = 1;
+});
+
+document.getElementById("order-draft").addEventListener("click", (evento) => {
+  const boton = evento.target.closest('[data-action="remove-draft-item"]');
+  if (!boton) return;
+  productosPedidoPendiente = productosPedidoPendiente.filter((_, indice) => indice !== Number(boton.dataset.index));
+  renderizarBorradorPedido();
+});
+
+document.getElementById("order-form").addEventListener("submit", (evento) => {
+  evento.preventDefault();
+  if (productosPedidoPendiente.length === 0) {
+    mostrarToast("Añade al menos un producto al pedido.");
+    return;
+  }
+
+  const cliente = document.getElementById("order-customer").value.trim();
+  const nuevoPedido = {
+    id: `pedido-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    fecha: new Date().toISOString(),
+    cliente,
+    estado: "pendiente",
+    items: productosPedidoPendiente.map((item) => ({ ...item })),
+    total: productosPedidoPendiente.reduce((suma, item) => suma + item.precio * item.cantidad, 0)
+  };
+
+  if (!guardarPedidos([...pedidos, nuevoPedido])) return;
+  productosPedidoPendiente = [];
+  evento.currentTarget.reset();
+  document.getElementById("order-quantity").value = 1;
+  mostrarToast("Pedido registrado como pendiente.");
+});
+
+document.getElementById("admin-order-list").addEventListener("change", (evento) => {
+  const selector = evento.target.closest(".order-status");
+  const fila = evento.target.closest(".admin-order-row");
+  if (!selector || !fila) return;
+  const estado = selector.value;
+  if (!["pendiente", "preparando", "completado", "cancelado"].includes(estado)) return;
+  const pedidoId = fila.dataset.id;
+  const pedidosActualizados = pedidos.map((pedido) => pedido.id === pedidoId ? { ...pedido, estado } : pedido);
+  if (guardarPedidos(pedidosActualizados)) mostrarToast("Estado del pedido actualizado.");
+});
+
+document.getElementById("admin-order-list").addEventListener("click", (evento) => {
+  const boton = evento.target.closest('[data-action="delete-order"]');
+  const fila = evento.target.closest(".admin-order-row");
+  if (!boton || !fila) return;
+  if (!window.confirm("¿Eliminar este pedido del registro local?")) return;
+  if (guardarPedidos(pedidos.filter((pedido) => pedido.id !== fila.dataset.id))) {
+    mostrarToast("Pedido eliminado del registro.");
+  }
+});
+
 window.addEventListener("storage", (evento) => {
   if (evento.key === catalogo.claveProductos) productos = catalogo.obtenerProductos();
   if (evento.key === catalogo.claveCategorias) categorias = catalogo.obtenerCategorias();
+  if (evento.key === catalogo.clavePedidos) pedidos = catalogo.obtenerPedidos();
   renderizarTodo();
 });
 

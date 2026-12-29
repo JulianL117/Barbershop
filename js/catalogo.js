@@ -2,6 +2,7 @@
 (function () {
   const claveProductos = "nextLevelProductos";
   const claveCategorias = "nextLevelCategorias";
+  const clavePedidos = "nextLevelPedidos";
 
   const categoriasIniciales = [
     { id: "cabello", nombre: "Cabello" },
@@ -82,7 +83,10 @@
     guardarProductos: (productos) => guardarLista(claveProductos, productos),
     obtenerCategorias: () => leerLista(claveCategorias, categoriasIniciales),
     guardarCategorias: (categorias) => guardarLista(claveCategorias, categorias),
+    obtenerPedidos: () => leerLista(clavePedidos, []),
+    guardarPedidos: (pedidos) => guardarLista(clavePedidos, pedidos),
     claveProductos,
-    claveCategorias
+    claveCategorias,
+    clavePedidos
   };
 })();

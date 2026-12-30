@@ -1,5 +1,6 @@
 const catalogo = window.NextLevelCatalogo;
-let productos = catalogo.obtenerProductos();
+const API_URL = "http://localhost:3000/productos";
+let productos = [];
 let categorias = catalogo.obtenerCategorias();
 let pedidos = catalogo.obtenerPedidos();
 let productosPedidoPendiente = [];
@@ -385,7 +386,7 @@ async function comprimirImagen(archivo) {
   return canvas.toDataURL("image/jpeg", 0.82);
 }
 
-function manejarAccionesProducto(evento) {
+async function manejarAccionesProducto(evento) {
   const boton = evento.target.closest("button[data-action]");
   const fila = evento.target.closest(".admin-product-row");
   if (!boton || !fila) return;
@@ -397,27 +398,50 @@ function manejarAccionesProducto(evento) {
     abrirDialogoProducto(producto);
     return;
   }
-
-  if (boton.dataset.action === "delete") {
-    if (!window.confirm(`¿Eliminar "${producto.nombre}" del catálogo?`)) return;
-    if (guardarProductos(productos.filter((item) => item.id !== producto.id))) {
-      mostrarToast("Producto eliminado del catálogo.");
+  try {
+    if (boton.dataset.action === "delete") {
+      if (!window.confirm(`¿Eliminar "${producto.nombre}" del catálogo?`)) return;
+        const res = await fetch(`${API_URL}/${producto.id}`, { method: "DELETE" });
+        if (!res.ok) throw new Error("No se pudo eliminar el producto.");
+        productos = productos.filter((item) => item.id !== producto.id);
+        renderizarTodo();
+        mostrarToast("Producto eliminado del catálogo.");
+        return;
     }
-    return;
-  }
 
-  if (boton.dataset.action === "toggle") {
-    const activo = producto.activo === false;
-    if (guardarProductos(productos.map((item) => item.id === producto.id ? { ...item, activo } : item))) {
+    if (boton.dataset.action === "toggle") {
+      const activo = producto.activo === false;
+      const res = await fetch(`${API_URL}/${producto.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ activo })
+      });
+      if (!res.ok) throw new Error("No se pudo actualizar el estado.");
+      const data = await res.json();
+      const actualizado = data.producto || { ...producto, activo };
+      productos = productos.map((item) => item.id === producto.id ? actualizado : item);
+      renderizarTodo();
       mostrarToast(activo ? "Producto publicado en la tienda." : "Producto pausado.");
+      return;
     }
-    return;
-  }
 
-  if (boton.dataset.action === "stock-up" || boton.dataset.action === "stock-down") {
-    const cambio = boton.dataset.action === "stock-up" ? 1 : -1;
-    const stock = Math.max(0, (Number(producto.stock) || 0) + cambio);
-    guardarProductos(productos.map((item) => item.id === producto.id ? { ...item, stock } : item));
+    if (boton.dataset.action === "stock-up" || boton.dataset.action === "stock-down") {
+      const cambio = boton.dataset.action === "stock-up" ? 1 : -1;
+      const stock = Math.max(0, (Number(producto.stock) || 0) + cambio);
+      const res = await fetch(`${API_URL}/${producto.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stock })
+      });
+      if (!res.ok) throw new Error("No se pudo actualizar el stock.");
+      const data = await res.json();
+      const actualizado = data.producto || { ...producto, stock };
+      productos = productos.map((item) => item.id === producto.id ? actualizado : item);
+      renderizarTodo();
+    }
+  } catch (error) {
+    console.error(error);
+    mostrarToast(error.message || "Error al conectar con la API.");
   }
 }
 
@@ -434,7 +458,6 @@ function manejarGuardarProducto(evento) {
   }
 
   const datos = {
-    id: existente ? existente.id : Math.max(0, ...productos.map((producto) => Number(producto.id) || 0)) + 1,
     nombre: document.getElementById("product-name").value.trim(),
     descripcion: document.getElementById("product-description").value.trim(),
     precio: Number(document.getElementById("product-price").value),
@@ -446,14 +469,27 @@ function manejarGuardarProducto(evento) {
 
   const guardar = async () => {
     if (imagenPendiente) datos.imagen = await comprimirImagen(imagenPendiente);
-    const nuevosProductos = existente
-      ? productos.map((producto) => producto.id === existente.id ? datos : producto)
-      : [...productos, datos];
-    if (!guardarProductos(nuevosProductos)) return;
+    const url = existente ? `${API_URL}/${existente.id}` : API_URL;
+    const metodo = existente ? "PUT" : "POST";
+
+    const res = await fetch(url, {
+      method: metodo,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(datos)
+    });
+
+    if (!res.ok) throw new Error("No se pudo guardar el producto en la API.");
+    const data = await res.json();
+    const productoGuardado = data.producto || data;
+
+    productos = existente
+      ? productos.map((producto) => producto.id === existente.id ? productoGuardado : producto)
+      : [...productos, productoGuardado];
+
+    renderizarTodo();
     cerrarDialogoProducto();
     mostrarToast(existente ? "Cambios guardados." : "Producto añadido a la tienda.");
   };
-
   guardar().catch((error) => {
     console.error("No se pudo guardar el producto.", error);
     mostrarToast(error.message || "No se pudo guardar el producto.");
@@ -645,4 +681,17 @@ window.addEventListener("storage", (evento) => {
   renderizarTodo();
 });
 
-renderizarTodo();
+async function cargarProductosDesdeAPI() {
+  try {
+    const respuesta = await fetch(API_URL);
+    if (!respuesta.ok) throw new Error("Error al conectar con la API");
+    const data = await respuesta.json();
+    productos = Array.isArray(data) ? data : data.productos || [];
+  } catch (error) {
+    console.error("No se pudieron cargar los productos de la API.", error);
+    mostrarToast("No se pudo conectar con el servidor (npm run dev).");
+  }
+  renderizarTodo();
+}
+
+cargarProductosDesdeAPI();

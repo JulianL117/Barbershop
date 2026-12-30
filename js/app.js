@@ -1,5 +1,6 @@
 // El catálogo y las categorías también se editan desde admin.html.
-let productos = window.NextLevelCatalogo.obtenerProductos();
+const API_URL = "http://localhost:3000/productos";
+let productos = [];
 let categorias = window.NextLevelCatalogo.obtenerCategorias();
 
 const listaProductos = document.getElementById("lista-productos");
@@ -194,7 +195,31 @@ btnWhatsapp.addEventListener("click", () => {
   window.open(url, "_blank");
 });
 
-mostrarProductos();
+async function cargarProductos() {
+  try {
+    const respuesta = await fetch(API_URL);
+    if (!respuesta.ok) {
+      throw new Error("No se pudo conectar con la API");
+    }
+
+    const data = await respuesta.json();
+
+    // Como tu db.json tiene { "productos": [...] }, leemos data.productos
+    // (Si algún día devuelves el arreglo directo [...], también funciona)
+    productos = Array.isArray(data) ? data : data.productos || [];
+
+    mostrarProductos();
+  } catch (error) {
+    console.error("Error cargando productos:", error);
+    listaProductos.innerHTML = `
+      <p class="error-api">
+        No pudimos cargar los productos. Verifica que el servidor (npm run dev) esté encendido.
+      </p>
+    `;
+  }
+}
+
+cargarProductos();
 actualizarContador();
 
 // Si el panel cambia los datos en otra pestaña, la tienda se actualiza al instante.
